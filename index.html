@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>OJT Tracker</title>
+  <meta name="description" content="Track your OJT hours, see how many days are left, and print your daily time record.">
+  <meta name="theme-color" content="#0F6B5C">
+
+  <!-- These two lines let phones install the site like an app -->
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&family=Nunito:wght@400;600;700;800&family=Source+Serif+4:wght@400;600;700&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">OJT Tracker</div>
+
+    <!-- Bottom menu on phones, top menu on desktop -->
+    <nav class="menu" aria-label="Main">
+      <a href="#home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-6h4v6"/></svg>
+        Home
+      </a>
+      <a href="#calendar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/></svg>
+        Calendar
+      </a>
+      <a href="#reports">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M9 12h6M9 16h6"/></svg>
+        Reports
+      </a>
+      <a href="#settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>
+        Settings
+      </a>
+    </nav>
+  </header>
+
+  <!-- app.js draws the current screen in here -->
+  <main id="app" tabindex="-1"></main>
+
+  <!-- Short messages such as "Day saved" -->
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Asks before deleting or replacing records -->
+  <dialog id="confirm" class="confirm">
+    <form method="dialog">
+      <p id="confirm-text"></p>
+      <div class="two">
+        <button class="btn" value="no">Cancel</button>
+        <button class="btn btn-main" value="yes" id="confirm-yes">Yes</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Order matters: each file uses the ones above it -->
+  <script src="store.js"></script>
+  <script src="calc.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

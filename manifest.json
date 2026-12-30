@@ -1,0 +1,13 @@
+{
+  "name": "OJT Tracker",
+  "short_name": "OJT Tracker",
+  "description": "Track your OJT hours and print your daily time record.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#EFF4F2",
+  "theme_color": "#0F6B5C",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
