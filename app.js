@@ -7,7 +7,10 @@ const $ = (selector) => document.querySelector(selector);
 const esc = (text) => String(text).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 // What the person is looking at right now (not saved).
-const view = { selected: today(), month: today().slice(0, 7), period: 'week', reportDate: today() };
+const view = { selected: today(), month: today().slice(0, 7), period: 'week', reportDate: today(), slide: 0 };
+
+// Shown where there is no data yet, so boxes keep their size.
+const EMPTY = '<span class="empty">--</span>';
 
 const ICONS = {
   back: '<path d="M15 5l-7 7 7 7"/>',
@@ -107,14 +110,14 @@ function clockHTML() {
     detail = `Your shift starts at ${showTime(s.shiftStart)}`;
   } else if (step === 'working') {
     status = 'Working';
-    detail = `${showHours(minutesSoFar(day, s, nowTime()))} so far, timed in at ${showTime(day.in)}`;
+    detail = `${showHours(minutesSoFar(day, s, nowTime()))} so far, in at ${showTime(day.in)}`;
   } else if (step === 'break') {
     status = 'On break';
     detail = `${minutesBetween(day.breakStart, nowTime())} of ${s.breakMinutes} minutes used`;
   } else {
     status = 'Done for today';
     detail = `${showHours(creditedMinutes(day, s))} credited`;
-    if (!breakUsed && breakTaken(day, s)) detail += `, ${breakTaken(day, s)} min break deducted`;
+    if (!breakUsed && breakTaken(day, s)) detail += `, ${breakTaken(day, s)} min break`;
   }
 
   const tile = (action, name, title, small, look) =>
@@ -138,8 +141,8 @@ function clockHTML() {
 
   return `
     <div class="row">
-      <div><div class="clock-status">${status}</div><div class="muted">${detail}</div></div>
-      ${step === 'before' ? '' : '<button class="link-btn" data-action="undo">Undo</button>'}
+      <div class="one-line"><div class="clock-status">${status}</div><div class="muted one-line">${detail}</div></div>
+      <button class="link-btn" data-action="undo" ${step === 'before' ? 'disabled' : ''}>Undo</button>
     </div>
     <div class="clock-buttons">${inTile}${breakTile}${outTile}</div>`;
 }
@@ -174,7 +177,7 @@ function weekHTML() {
     const key = addDays(start, i);
     const status = dayStatus(key, data);
     if (!status && !data.settings.workDays.includes(toDate(key).getDay())) continue;
-    html += `<a class="${status}" href="#edit/${key}"><small>${shortDate(key)}</small><b>${dayLabel(key) || 'No record'}</b></a>`;
+    html += `<a class="${status}" href="#edit/${key}"><small>${shortDate(key)}</small><b>${dayLabel(key) || EMPTY}</b></a>`;
   }
   return `<section class="stack wide"><h2>This week</h2><div class="week">${html}</div></section>`;
 }
@@ -187,12 +190,14 @@ function homeScreen() {
   const forgot = Object.keys(data.days).sort().reverse().find((key) => key < date && hasWork(data.days[key]) && !data.days[key].out);
 
   return `<div class="home">
-    ${forgot ? `<div class="notice wide">You didn't time out on ${longDate(forgot)}. <a href="#edit/${forgot}">Add the time</a></div>` : ''}
     <section class="stack">
-      <div><h1>${longDate(today())}</h1><p class="muted">Shift ${showTime(s.shiftStart)} to ${showTime(s.shiftEnd)}</p></div>
-      <div class="progress-head">
-        <div class="hours-left"><strong>${p.left % 60 ? showHours(p.left) : p.left / 60}</strong><span>${p.left % 60 ? 'left' : p.left ? 'hours left' : 'hours left. You finished your OJT!'}</span></div>
-        <div class="muted">${showHours(p.done)} of ${showHours(p.required)} done</div>
+      <div><h1>${longDate(today())}</h1>
+        ${forgot ? `<a class="notice one-line" href="#edit/${forgot}">No time out on ${shortDate(forgot)}. Fix it</a>`
+          : `<p class="muted one-line">Shift ${showTime(s.shiftStart)} to ${showTime(s.shiftEnd)}</p>`}
+      </div>
+      <div class="hours-left">
+        <strong>${showFullHours(p.left)}</strong>
+        <div class="row"><b>${p.left ? 'left' : 'left, you finished!'}</b><span class="muted">${showHours(p.done)} of ${showHours(p.required)} done</span></div>
       </div>
       ${s.showProgress ? squaresHTML(p.done, p.required) : ''}
       ${s.showFinish ? `<div class="stats">
@@ -244,11 +249,13 @@ const STATUS_NAMES = { present: 'Present', late: 'Late', half: 'Half day', absen
 
 function calendarHTML() {
   const [year, month] = view.month.split('-').map(Number);
-  const blanks = new Date(year, month - 1, 1).getDay();
-  const count = new Date(year, month, 0).getDate();
-  let cells = '<div class="day blank"></div>'.repeat(blanks);
-  for (let d = 1; d <= count; d++) {
-    const key = `${view.month}-${pad(d)}`;
+  const first = toKey(new Date(year, month - 1, 1));
+  const start = addDays(first, -toDate(first).getDay());
+  let cells = '';
+  for (let i = 0; i < 42; i++) { // always 6 weeks, so the calendar never changes height
+    const key = addDays(start, i);
+    const d = toDate(key).getDate();
+    if (!key.startsWith(view.month)) { cells += `<div class="day blank" aria-hidden="true"><b>${d}</b><small></small></div>`; continue; }
     const status = dayStatus(key, data);
     const label = dayLabel(key);
     const rest = data.settings.workDays.includes(toDate(key).getDay()) ? '' : 'rest';
@@ -257,7 +264,6 @@ function calendarHTML() {
     cells += `<button class="${classes}" data-action="pick-day" data-date="${key}" aria-pressed="${key === view.selected}"
       aria-label="${longDate(key)}${status ? `, ${STATUS_NAMES[status]}` : ''}${label ? `, ${label}` : ''}"><b>${d}</b><small>${late}${label.replace(/^(\d+)h (\d+)m$/, (m, h, min) => `${h}:${pad(min)}`)}</small></button>`;
   }
-  cells += '<div class="day blank"></div>'.repeat((7 - ((blanks + count) % 7)) % 7);
   return `<div class="calendar">
     <div class="cal-head" aria-hidden="true">${WEEKDAYS.map((name) => `<span>${name.slice(0, 3)}</span>`).join('')}</div>
     <div class="cal-days">${cells}</div></div>`;
@@ -273,7 +279,7 @@ function calendarScreen() {
   }
   const day = data.days[view.selected] || {};
   const status = dayStatus(view.selected, data);
-  const times = day.in ? `${showTime(day.in)}${day.out ? ` to ${showTime(day.out)}` : ', no time out yet'}` : STATUS_NAMES[status] || 'No record';
+  const times = day.in ? `${showTime(day.in)}${day.out ? ` to ${showTime(day.out)}` : ', no time out yet'}` : STATUS_NAMES[status] || '<span class="empty">--:-- to --:--</span>';
 
   return `<div class="split">
     <div class="stack">
@@ -281,11 +287,11 @@ function calendarScreen() {
       ${stepper(`${MONTHS[month - 1]} ${year}`, 'month')}
       ${calendarHTML()}
       <div class="legend">${Object.entries(STATUS_NAMES).map(([key, name]) => `<span><i class="${key}"></i>${name}</span>`).join('')}</div>
-      <div class="row"><b>${showHours(minutes)} this month</b><span class="muted">${counts.present + counts.late + counts.half} present, ${counts.absent} absent, ${counts.late} late</span></div>
+      <div><b>${showFullHours(minutes)} this month</b><div class="muted one-line">${counts.present + counts.late + counts.half} present, ${counts.absent} absent, ${counts.late} late</div></div>
       <section class="panel outlined mobile-only">
         <div class="row"><h2>${longDate(view.selected)}</h2><a href="#edit/${view.selected}"><b>${data.days[view.selected] ? 'Edit' : 'Add'}</b></a></div>
-        <div class="row"><span>${times}</span>${day.out ? `<b>${showHours(creditedMinutes(day, data.settings))}</b>` : ''}</div>
-        ${day.note ? `<p class="muted">${esc(day.note)}</p>` : ''}
+        <div class="row"><span>${times}</span><b>${day.out ? showFullHours(creditedMinutes(day, data.settings)) : EMPTY}</b></div>
+        <p class="muted one-line">${esc(day.note || '') || 'No notes yet'}</p>
       </section>
     </div>
     <section class="panel outlined desktop-only">${editorHTML(view.selected)}</section>
@@ -300,11 +306,11 @@ function editorHTML(key) {
     <h2 class="desktop-only">${longDate(key)}</h2>
     ${field('Date', 'date', 'date', key, 'required')}
     ${segments('Status', 'status', [['present', 'Present'], ['half', 'Half day'], ['absent', 'Absent'], ['off', 'Day off']], status)}
-    <div id="work-fields" class="stack">
+    <fieldset id="work-fields" class="stack">
       <div class="two">${field('Time in', 'in', 'time', day.in || '')}${field('Time out', 'out', 'time', day.out || '')}</div>
       ${field('Unpaid break (minutes)', 'breakMinutes', 'number', day.breakMinutes ?? '', `min="0" max="600" inputmode="numeric" placeholder="Automatic"`)}
       <div class="row credited"><div><b>Credited hours</b><div class="muted" id="credit-help"></div></div><strong id="credit-total"></strong></div>
-    </div>
+    </fieldset>
     <label class="field">What you worked on<textarea name="note">${esc(day.note || '')}</textarea></label>
     <p class="error" id="day-error" role="alert"></p>
     <div class="two">
@@ -333,13 +339,13 @@ function updateDayForm() {
   if (!form) return;
   const s = data.settings;
   const day = readDayForm();
-  $('#work-fields').hidden = day.status === 'absent' || day.status === 'off';
-  $('#credit-total').textContent = showHours(creditedMinutes(day, s));
-  let help = 'Add both times to see the hours';
+  $('#work-fields').disabled = day.status === 'absent' || day.status === 'off';
+  $('#credit-total').textContent = showFullHours(creditedMinutes(day, s));
+  let help = 'Add both times to see the hours.';
   if (day.in && day.out) {
-    help = `${breakTaken(day, s)} min break deducted`;
+    help = `${breakTaken(day, s)} min break deducted.`;
     const extra = overtimeMinutes(day, s);
-    if (extra) help += `. ${showHours(extra)} overtime ${s.countOvertime ? 'included' : 'not counted'}`;
+    if (extra) help += ` ${showHours(extra)} overtime ${s.countOvertime ? 'included' : 'not counted'}.`;
   }
   $('#credit-help').textContent = help;
 }
@@ -407,9 +413,10 @@ function reportRows({ from, to }) {
 
 function paperHTML(range, rows, total) {
   const s = data.settings;
-  const fact = (name, value) => (value ? `<div><span>${name}</span><b>${esc(value)}</b></div>` : '');
+  const fact = (name, value) => `<div><span>${name}</span><b>${esc(value) || EMPTY}</b></div>`;
   const time = (value) => (value ? showTime(value) : '');
-  return `<article class="paper">
+  const blank = `<tr>${`<td>${EMPTY}</td>`.repeat(5 + (s.reportLate ? 2 : 0) + (s.reportWork ? 1 : 0))}</tr>`;
+  return `<div class="paper-frame"><article class="paper">
     <h2>Daily time record</h2><p>${range.title}</p>
     <div class="facts">
       ${fact('Trainee', s.name)}${fact('School', s.school)}${fact('Program', s.program)}${fact('Company', s.company)}
@@ -421,12 +428,12 @@ function paperHTML(range, rows, total) {
       <tbody>${rows.map((r) => `<tr><th scope="row">${shortDate(r.key)}</th><td>${time(r.day.in)}</td><td>${time(r.day.out)}</td>
         <td>${r.day.out ? `${breakTaken(r.day, s)}m` : ''}</td><td>${r.hours}</td>
         ${s.reportLate ? `<td>${r.late ? showHours(r.late) : ''}</td><td>${r.overtime ? showHours(r.overtime) : ''}</td>` : ''}
-        ${s.reportWork ? `<td>${esc(r.note)}</td>` : ''}</tr>`).join('')}</tbody>
+        ${s.reportWork ? `<td>${esc(r.note)}</td>` : ''}</tr>`).join('') || blank.repeat(5)}</tbody>
       <tfoot><tr><th scope="row">Total</th><td></td><td></td><td></td><td>${showHours(total)}</td>${s.reportLate ? '<td></td><td></td>' : ''}${s.reportWork ? '<td></td>' : ''}</tr></tfoot>
     </table>
     ${s.reportTotal ? `<p class="to-date">Total to date: <b>${showHours(totalMinutes(data, range.to))} of ${s.requiredHours} hours</b></p>` : ''}
-    ${s.reportSignatures ? `<div class="signatures"><div><b>${esc(s.name) || '&nbsp;'}</b><br>Trainee signature and date</div><div><b>${esc(s.supervisor) || '&nbsp;'}</b><br>Supervisor signature and date</div></div>` : ''}
-  </article>`;
+    ${s.reportSignatures ? `<div class="signatures"><div><b>${esc(s.name) || EMPTY}</b><br>Trainee signature and date</div><div><b>${esc(s.supervisor) || EMPTY}</b><br>Supervisor signature and date</div></div>` : ''}
+  </article></div>`;
 }
 
 function reportsScreen() {
@@ -442,9 +449,9 @@ function reportsScreen() {
       ${segments('Report period', 'period', [['day', 'Day'], ['week', 'Week'], ['month', 'Month']], view.period, true)}
       ${stepper(range.label, 'report')}
       <section class="panel mobile-only">
-        <div class="row"><span class="big-total">${showHours(total)}</span><span class="muted">${present} present, ${absent} absent</span></div>
-        <div class="report-list">${rows.map((r) => `<div><div><b>${shortDate(r.key)}</b><div class="muted">${esc(r.note) || (r.day.in ? 'No notes' : 'No hours')}</div></div><b>${r.hours}</b></div>`).join('')
-          || '<div>No records for these dates yet.</div>'}</div>
+        <div class="row"><span class="big-total">${showFullHours(total)}</span><span class="muted">${present} present, ${absent} absent</span></div>
+        <div class="report-list" tabindex="0" role="region" aria-label="Days in this report">${rows.map((r) => `<div><div class="one-line"><b>${shortDate(r.key)}</b><div class="muted one-line">${esc(r.note) || 'No notes'}</div></div><b>${r.hours}</b></div>`).join('')}${
+          `<div aria-hidden="true"><div><b>${EMPTY}</b><div class="muted">${rows.length ? '&nbsp;' : 'No record yet'}</div></div><b>${EMPTY}</b></div>`.repeat(Math.max(0, 5 - rows.length))}</div>
       </section>
       <button class="btn btn-main" data-action="print" ${rows.length ? '' : 'disabled'}>Print or save as PDF</button>
       <section><h2>Include in the report</h2>
@@ -483,8 +490,11 @@ function settingsScreen() {
         ${toggle('Count early time in', 'countEarly', `When off, hours start at ${showTime(s.shiftStart)} even if you time in earlier`)}
         ${toggle('Count overtime', 'countOvertime', `When on, time past ${showTime(s.shiftEnd)} is added`)}
       </section>
+      <section class="panel"><h2>Help</h2>
+        <a class="nav-row" href="#tutorial"><span>How to use this app<small>A quick 3-slide guide</small></span>${icon('next')}</a>
+      </section>
       <section class="panel stack"><h2>Backup</h2>
-        <p class="muted">Your records are saved only in this browser. ${s.lastBackup ? `Last backup: ${shortDate(s.lastBackup)}.` : 'You have no backup yet.'}</p>
+        <p class="muted two-lines">Your records are saved only in this browser. ${s.lastBackup ? `Last backup: ${shortDate(s.lastBackup)}.` : 'You have no backup yet.'}</p>
         <div class="two"><button class="btn btn-main" data-action="backup">Back up</button><button class="btn" data-action="restore">Restore</button></div>
       </section>
     </div>
@@ -539,7 +549,7 @@ function updateSetupForm() {
   const ok = !setupError(v);
   const perDay = ok ? getShift(v).credited : 0;
   $('#setup-days').textContent = ok ? `${Math.ceil((v.requiredHours * 60) / perDay)} work days in total` : 'Fill in the details above';
-  $('#setup-help').textContent = ok ? `${showHours(perDay)} credited a day, after the break` : '';
+  $('#setup-help').textContent = ok ? `${showHours(perDay)} credited a day, after the break` : 'Your total will show here';
 }
 
 function saveSetup() {
@@ -570,8 +580,9 @@ function daysOffScreen() {
   return `<div class="stack narrow">
     ${backTitle('Days off', 'settings')}
     <div><h2>${finish ? `You finish on ${shortDate(finish)}` : 'No finish date yet'}</h2><p class="muted">Days off are skipped when working out your finish date.</p></div>
-    <section class="panel">${items.map((item) => `<div class="list-row"><div><b>${esc(item.reason)}</b><div class="muted">${shortDate(item.date)}, ${item.type === 'absence' ? 'planned absence' : 'holiday'}</div></div>
-      <button class="link-btn link-danger" data-action="remove-off" data-date="${item.date}" aria-label="Remove ${esc(item.reason)}">Remove</button></div>`).join('') || '<p class="muted">Add holidays and days you plan to miss.</p>'}</section>
+    <section class="panel off-list" tabindex="0" role="region" aria-label="Your days off">${items.map((item) => `<div class="list-row"><div class="one-line"><b>${esc(item.reason)}</b><div class="muted one-line">${shortDate(item.date)}, ${item.type === 'absence' ? 'planned absence' : 'holiday'}</div></div>
+      <button class="link-btn link-danger" data-action="remove-off" data-date="${item.date}" aria-label="Remove ${esc(item.reason)}">Remove</button></div>`).join('')}${
+      `<div class="list-row"><div><b>${EMPTY}</b><div class="muted">${items.length ? '&nbsp;' : 'Holiday or planned absence'}</div></div></div>`.repeat(Math.max(0, 4 - items.length))}</section>
     <form id="off-form" class="panel stack" novalidate><h2>Add a day off</h2>
       <div class="two">${field('Date', 'date', 'date', '')}${field('Reason', 'reason', 'text', '', 'maxlength="60"')}</div>
       ${segments('Type', 'type', [['holiday', 'Holiday'], ['absence', 'Planned absence']], 'holiday')}
@@ -581,16 +592,55 @@ function daysOffScreen() {
   </div>`;
 }
 
+/* ---------- Tutorial ---------- */
+const SLIDES = [
+  {
+    title: 'Tap when you arrive, rest and leave',
+    text: 'Use the three buttons on Home. Your hours are added up for you. If you tap by mistake, press Undo.',
+    picture: () => `<div class="clock-buttons">
+      <div class="tile go-in">${icon('in')}<b>Time in</b><small>8:00 AM</small></div>
+      <div class="tile go-break">${icon('cup')}<b>Break</b><small>60 min</small></div>
+      <div class="tile go-out">${icon('out')}<b>Time out</b><small>5:00 PM</small></div></div>`
+  },
+  {
+    title: 'See how much is left',
+    text: 'The squares fill up as you log hours, with your estimated finish date below. Forgot a day? Add or fix it in Calendar.',
+    picture: () => squaresHTML(180 * 60, 480 * 60)
+  },
+  {
+    title: 'Print your report, keep a backup',
+    text: 'Reports makes a daily time record by day, week or month. Your records stay only in this browser, so back up weekly in Settings.',
+    picture: () => `<div class="mini-paper"><b>Daily time record</b>
+      ${[['Mon', '8:00 AM', '5:00 PM', '8h'], ['Tue', '8:00 AM', '5:00 PM', '8h'], ['Wed', '8:00 AM', '12:00 PM', '4h']].map((r) => `<div>${r.map((x) => `<span>${x}</span>`).join('')}</div>`).join('')}</div>`
+  }
+];
+
+function tutorialScreen() {
+  const slide = SLIDES[view.slide];
+  const last = view.slide === SLIDES.length - 1;
+  return `<section class="tutorial narrow stack" aria-label="How to use this app">
+    <div class="row"><span class="muted">${view.slide + 1} of ${SLIDES.length}</span><button class="link-btn" data-action="tutorial-done">Skip</button></div>
+    <div class="picture" aria-hidden="true">${slide.picture()}</div>
+    <div class="words"><h1 id="slide-title" tabindex="-1">${slide.title}</h1><p>${slide.text}</p></div>
+    <div class="dots" aria-hidden="true">${SLIDES.map((x, i) => `<i class="${i === view.slide ? 'on' : ''}"></i>`).join('')}</div>
+    <div class="two">
+      <button class="btn" data-action="slide" data-step="-1" ${view.slide ? '' : 'disabled'}>Back</button>
+      ${last ? `<button class="btn btn-main" data-action="tutorial-done">${data.setupDone ? 'Done' : 'Set up my OJT'}</button>`
+        : '<button class="btn btn-main" data-action="slide" data-step="1">Next</button>'}
+    </div>
+  </section>`;
+}
+
 /* ---------- Showing the right screen ---------- */
 const SCREENS = {
   home: homeScreen, calendar: calendarScreen, reports: reportsScreen, settings: settingsScreen,
-  setup: setupScreen, details: detailsScreen, daysoff: daysOffScreen
+  setup: setupScreen, details: detailsScreen, daysoff: daysOffScreen, tutorial: tutorialScreen
 };
-const MENU_FOR = { edit: 'calendar', details: 'settings', daysoff: 'settings', setup: 'settings' };
+const MENU_FOR = { edit: 'calendar', details: 'settings', daysoff: 'settings', setup: 'settings', tutorial: 'settings' };
 
 function render(moveToTop = true) {
   let [name, param] = location.hash.slice(1).split('/');
-  if (!data.setupDone) name = 'setup';
+  if (!data.setupDone) name = data.tutorialDone ? 'setup' : 'tutorial'; // first visit
   if (name === 'edit') {
     app.innerHTML = editScreen(isDate(param) ? param : today());
   } else {
@@ -633,6 +683,17 @@ const ACTIONS = {
     data.daysOff = data.daysOff.filter((item) => item.date !== button.dataset.date);
     save('Day off removed');
     render(false);
+  },
+  slide(button) {
+    view.slide = Math.max(0, Math.min(SLIDES.length - 1, view.slide + Number(button.dataset.step)));
+    render(false);
+    $('#slide-title').focus({ preventScroll: true });
+  },
+  'tutorial-done'() {
+    view.slide = 0;
+    data.tutorialDone = true;
+    save();
+    if (data.setupDone) location.hash = 'settings'; else render();
   },
   print() { window.print(); },
   backup() {

@@ -37,6 +37,8 @@ function showHours(minutes) { // 8h 20m
   if (h && m) return `${h}h ${m}m`;
   return m ? `${m}m` : `${h}h`;
 }
+// Always the same shape, so big numbers don't change width: 8h 05m
+const showFullHours = (minutes) => `${Math.floor(minutes / 60)}h ${pad(minutes % 60)}m`;
 
 /* ---------- Shift ---------- */
 function getShift(s) {

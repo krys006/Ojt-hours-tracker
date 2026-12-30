@@ -4,6 +4,7 @@ const STORAGE_KEY = 'ojt-tracker';
 
 const DEFAULTS = {
   setupDone: false,
+  tutorialDone: false,
   settings: {
     // Hours and shift
     requiredHours: 480,
@@ -53,6 +54,7 @@ function cleanData(raw) {
   const data = structuredClone(DEFAULTS);
   if (!isObject(raw)) return data;
   data.setupDone = raw.setupDone === true;
+  data.tutorialDone = raw.tutorialDone === true;
 
   if (isObject(raw.settings)) {
     for (const key of Object.keys(data.settings)) {
