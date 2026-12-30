@@ -1,6 +1,6 @@
 // sw.js: keeps a copy of the site so it opens without internet.
 // Change the number whenever you update the site.
-const CACHE = 'ojt-tracker-2';
+const CACHE = 'ojt-tracker-3';
 const FILES = ['./', 'index.html', 'style.css', 'store.js', 'calc.js', 'app.js', 'manifest.json', 'icon.svg'];
 
 self.addEventListener('install', (event) => {

@@ -411,30 +411,81 @@ function reportRows({ from, to }) {
   return rows;
 }
 
-function paperHTML(range, rows, total) {
+// The table is the same on the website and on the printed page.
+function reportTable(rows, total) {
   const s = data.settings;
-  const fact = (name, value) => `<div><span>${name}</span><b>${esc(value) || EMPTY}</b></div>`;
   const time = (value) => (value ? showTime(value) : '');
-  const blank = `<tr>${`<td>${EMPTY}</td>`.repeat(5 + (s.reportLate ? 2 : 0) + (s.reportWork ? 1 : 0))}</tr>`;
-  return `<div class="paper-frame"><article class="paper">
+  const columns = 5 + (s.reportLate ? 2 : 0) + (s.reportWork ? 1 : 0);
+  const blank = `<tr>${`<td>${EMPTY}</td>`.repeat(columns)}</tr>`;
+  return `<table class="${s.reportWork ? 'with-work' : ''}">
+    <thead><tr><th>Date</th><th>Time in</th><th>Time out</th><th>Break</th><th>Hours</th>
+      ${s.reportLate ? '<th>Late</th><th>Overtime</th>' : ''}${s.reportWork ? '<th>Work done</th>' : ''}</tr></thead>
+    <tbody>${rows.map((r) => `<tr><th scope="row">${shortDate(r.key)}</th><td>${time(r.day.in)}</td><td>${time(r.day.out)}</td>
+      <td>${r.day.out ? `${breakTaken(r.day, s)}m` : ''}</td><td>${r.hours}</td>
+      ${s.reportLate ? `<td>${r.late ? showHours(r.late) : ''}</td><td>${r.overtime ? showHours(r.overtime) : ''}</td>` : ''}
+      ${s.reportWork ? `<td>${esc(r.note)}</td>` : ''}</tr>`).join('') || blank.repeat(5)}</tbody>
+    <tfoot><tr><th scope="row">Total</th><td></td><td></td><td></td><td>${showHours(total)}</td>${s.reportLate ? '<td></td><td></td>' : ''}${s.reportWork ? '<td></td>' : ''}</tr></tfoot>
+  </table>`;
+}
+
+const reportFacts = () => {
+  const s = data.settings;
+  return [['Trainee', s.name], ['School', s.school], ['Program', s.program], ['Company', s.company], ['Shift', `${showTime(s.shiftStart)} to ${showTime(s.shiftEnd)}`]];
+};
+
+const reportTotalLine = (range) => (data.settings.reportTotal
+  ? `<p class="to-date">Total to date: <b>${showHours(totalMinutes(data, range.to))} of ${data.settings.requiredHours} hours</b></p>` : '');
+
+const reportSignatures = (empty) => (data.settings.reportSignatures
+  ? `<div class="signatures"><div><b>${esc(data.settings.name) || empty}</b><br>Trainee signature and date</div>
+     <div><b>${esc(data.settings.supervisor) || empty}</b><br>Supervisor signature and date</div></div>` : '');
+
+// What you see on the website: uses the app's own theme.
+function previewHTML(range, rows, total) {
+  return `<div class="preview" tabindex="0" role="region" aria-label="Report preview"><article>
     <h2>Daily time record</h2><p>${range.title}</p>
-    <div class="facts">
-      ${fact('Trainee', s.name)}${fact('School', s.school)}${fact('Program', s.program)}${fact('Company', s.company)}
-      ${fact('Shift', `${showTime(s.shiftStart)} to ${showTime(s.shiftEnd)}`)}
-    </div>
-    <table>
-      <thead><tr><th>Date</th><th>Time in</th><th>Time out</th><th>Break</th><th>Hours</th>
-        ${s.reportLate ? '<th>Late</th><th>Overtime</th>' : ''}${s.reportWork ? '<th>Work done</th>' : ''}</tr></thead>
-      <tbody>${rows.map((r) => `<tr><th scope="row">${shortDate(r.key)}</th><td>${time(r.day.in)}</td><td>${time(r.day.out)}</td>
-        <td>${r.day.out ? `${breakTaken(r.day, s)}m` : ''}</td><td>${r.hours}</td>
-        ${s.reportLate ? `<td>${r.late ? showHours(r.late) : ''}</td><td>${r.overtime ? showHours(r.overtime) : ''}</td>` : ''}
-        ${s.reportWork ? `<td>${esc(r.note)}</td>` : ''}</tr>`).join('') || blank.repeat(5)}</tbody>
-      <tfoot><tr><th scope="row">Total</th><td></td><td></td><td></td><td>${showHours(total)}</td>${s.reportLate ? '<td></td><td></td>' : ''}${s.reportWork ? '<td></td>' : ''}</tr></tfoot>
-    </table>
-    ${s.reportTotal ? `<p class="to-date">Total to date: <b>${showHours(totalMinutes(data, range.to))} of ${s.requiredHours} hours</b></p>` : ''}
-    ${s.reportSignatures ? `<div class="signatures"><div><b>${esc(s.name) || EMPTY}</b><br>Trainee signature and date</div><div><b>${esc(s.supervisor) || EMPTY}</b><br>Supervisor signature and date</div></div>` : ''}
+    <div class="facts">${reportFacts().map(([name, value]) => `<div><span>${name}</span><b>${esc(value) || EMPTY}</b></div>`).join('')}</div>
+    ${reportTable(rows, total)}${reportTotalLine(range)}${reportSignatures(EMPTY)}
   </article></div>`;
 }
+
+/* ---------- Printing ---------- */
+const PAPERS = { // width and height in millimeters
+  a4: { name: 'A4', width: 210, height: 297, size: '8.27 x 11.69 in' },
+  letter: { name: 'Letter', width: 215.9, height: 279.4, size: '8.5 x 11 in' },
+  legal: { name: 'Legal', width: 215.9, height: 355.6, size: '8.5 x 14 in' },
+  long: { name: 'Long', width: 215.9, height: 330.2, size: '8.5 x 13 in' }
+};
+const MARGIN = 12; // millimeters on every side
+// Text size (pt) and row spacing (em), from roomy to tight.
+const FITS = [[11, 0.5], [10.5, 0.45], [10, 0.4], [9.5, 0.35], [9, 0.28], [8.5, 0.2]];
+
+// Builds the printed page and picks the largest text that fits on one page.
+// A report too long for one page uses 9.5pt and continues on the next page.
+function preparePrint() {
+  const range = reportRange();
+  const rows = reportRows(range);
+  const total = rows.reduce((sum, r) => sum + r.minutes, 0);
+  const paper = PAPERS[data.settings.reportPaper] || PAPERS.a4;
+  const width = paper.width - MARGIN * 2;
+  const height = ((paper.height - MARGIN * 2 - 3) * 96) / 25.4; // in pixels, with 3mm to spare
+
+  $('#print-page').innerHTML = `<article class="sheet" style="width:${width}mm">
+    <header><h1>Daily time record</h1><p>${range.title}</p></header>
+    <div class="facts">${reportFacts().filter(([, value]) => value).map(([name, value]) => `<div>${name}: <b>${esc(value)}</b></div>`).join('')}</div>
+    ${reportTable(rows, total)}${reportTotalLine(range)}${reportSignatures('&nbsp;')}
+  </article>`;
+  $('#print-size').textContent = `@page { size: ${paper.width}mm ${paper.height}mm; margin: ${MARGIN}mm; }`;
+
+  const sheet = $('.sheet');
+  const use = ([text, space]) => { sheet.style.fontSize = `${text}pt`; sheet.style.setProperty('--space', `${space}em`); };
+  const fit = FITS.find((option) => { use(option); return sheet.offsetHeight <= height; });
+  if (!fit) use(FITS[3]);
+  return { paper, onePage: Boolean(fit) };
+}
+
+// Runs for the Print button and for Ctrl + P.
+addEventListener('beforeprint', () => { if (location.hash === '#reports') preparePrint(); });
 
 function reportsScreen() {
   const range = reportRange();
@@ -444,7 +495,7 @@ function reportsScreen() {
   const present = rows.filter((r) => ['present', 'late', 'half'].includes(r.status)).length;
 
   return `<div class="split report">
-    <div class="stack no-print">
+    <div class="stack">
       <h1>Reports</h1>
       ${segments('Report period', 'period', [['day', 'Day'], ['week', 'Week'], ['month', 'Month']], view.period, true)}
       ${stepper(range.label, 'report')}
@@ -454,13 +505,15 @@ function reportsScreen() {
           `<div aria-hidden="true"><div><b>${EMPTY}</b><div class="muted">${rows.length ? '&nbsp;' : 'No record yet'}</div></div><b>${EMPTY}</b></div>`.repeat(Math.max(0, 5 - rows.length))}</div>
       </section>
       <button class="btn btn-main" data-action="print" ${rows.length ? '' : 'disabled'}>Print or save as PDF</button>
+      <div>${segments('Paper size', 'reportPaper', Object.entries(PAPERS).map(([key, paper]) => [key, paper.name]), data.settings.reportPaper)}
+        <p class="muted one-line" id="paper-help"></p></div>
       <section><h2>Include in the report</h2>
         ${toggle('Work done each day', 'reportWork')}${toggle('Total hours to date', 'reportTotal')}
         ${toggle('Signature lines', 'reportSignatures')}${toggle('Late and overtime columns', 'reportLate')}
       </section>
       <a class="nav-row" href="#details"><span>Report details<small>Your name, school, supervisor</small></span>${icon('next')}</a>
     </div>
-    ${paperHTML(range, rows, total)}
+    ${previewHTML(range, rows, total)}
   </div>`;
 }
 
@@ -654,6 +707,12 @@ function render(moveToTop = true) {
   });
   updateDayForm();
   updateSetupForm();
+  const reports = name === 'reports';
+  document.body.classList.toggle('print-report', reports);
+  if (reports) {
+    const { paper, onePage } = preparePrint();
+    $('#paper-help').textContent = `${paper.size}, ${onePage ? 'fits on 1 page' : 'more than 1 page'}`;
+  }
   if (moveToTop) { scrollTo(0, 0); app.focus({ preventScroll: true }); }
 }
 

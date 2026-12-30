@@ -36,6 +36,7 @@ const DEFAULTS = {
     reportTotal: true,
     reportSignatures: true,
     reportLate: false,
+    reportPaper: 'a4', // a4, letter, legal or long
     lastBackup: ''
   },
   // One record per date, for example:

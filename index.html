@@ -44,6 +44,10 @@
   <!-- app.js draws the current screen in here -->
   <main id="app" tabindex="-1"></main>
 
+  <!-- The printed report. Hidden on screen, see preparePrint() in app.js -->
+  <style id="print-size"></style>
+  <div id="print-page" aria-hidden="true"></div>
+
   <!-- Short messages such as "Day saved" -->
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
